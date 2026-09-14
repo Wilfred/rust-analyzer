@@ -3199,6 +3199,31 @@ fn f<'a>(_: fn() -> &'a dyn Trait<'a>) {}
 }
 
 #[test]
+fn assoc_type_from_higher_ranked_supertrait() {
+    check_types(
+        r#"
+trait Sup<'a> { type Input; }
+trait Sub: for<'a> Sup<'a> { fn f(); }
+
+fn eval<T: Sub + for<'a> Sup<'a>>() {
+    let x: T::Input = loop {};
+    x;
+  //^ <T as Sup<'?>>::Input
+}
+
+impl<'a> Sup<'a> for () { type Input = u8; }
+impl Sub for () {
+    fn f() {
+        let x: Self::Input = loop {};
+        x;
+      //^ u8
+    }
+}
+"#,
+    );
+}
+
+#[test]
 fn regression_23113() {
     check_no_mismatches(
         r#"
