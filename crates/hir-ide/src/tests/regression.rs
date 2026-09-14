@@ -3199,6 +3199,70 @@ fn f<'a>(_: fn() -> &'a dyn Trait<'a>) {}
 }
 
 #[test]
+fn normalize_projection_with_late_bound_lifetime() {
+    check_no_mismatches(
+        r#"
+trait Trait<'a> {
+    type Input: Input;
+}
+trait Input {
+    fn make();
+}
+struct S<T>(T);
+impl<T: for<'a> Trait<'a>> S<T> {
+    fn eval<'a>() {
+        T::Input::make();
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn normalize_projection_with_late_bound_lifetime_where_clause() {
+    check_types(
+        r#"
+trait Trait<'a> {
+    type Input;
+}
+struct S<T>(T);
+impl<T> S<T> where for<'a> T: Trait<'a> {
+    fn eval<'a>() {
+        let x: T::Input = loop {};
+        x;
+      //^ <T as Trait<'?>>::Input
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn self_assoc_type_from_higher_ranked_supertrait() {
+    check_types(
+        r#"
+trait Sup<'a> {
+    type Input;
+}
+trait Sub: for<'a> Sup<'a> {
+    fn f();
+}
+struct X;
+impl<'a> Sup<'a> for X {
+    type Input = u8;
+}
+impl Sub for X {
+    fn f() {
+        let x: Self::Input = loop {};
+        x;
+      //^ u8
+    }
+}
+"#,
+    );
+}
+
+#[test]
 fn regression_23113() {
     check_no_mismatches(
         r#"

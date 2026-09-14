@@ -36,6 +36,7 @@ use crate::{
     next_solver::{
         AliasTermKind, Binder, Clause, Const, DbInterner, EarlyBinder, ErrorGuaranteed, GenericArg,
         GenericArgs, Predicate, ProjectionPredicate, Region, TraitRef, Ty,
+        infer::BoundRegionConversionTime,
     },
 };
 
@@ -489,7 +490,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
         let def = self.ctx.generic_def;
         let segment = self.current_or_prev_segment;
         let assoc_name = segment.name;
-        let (assoc_type, trait_args) = match res {
+        let (assoc_type, trait_ref) = match res {
             Some(TypeNs::GenericParam(param)) => {
                 let AssocTypeShorthandResolution::Resolved(assoc_type) =
                     super::resolve_type_param_assoc_type_shorthand(
@@ -504,9 +505,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     });
                     return self.ctx.types.types.error;
                 };
-                assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref()))
-                    .skip_binder()
+                assoc_type.get_with(|result| result.get(interner)).skip_binder()
             }
             Some(TypeNs::SelfType(impl_)) => {
                 let Some(impl_trait) = db.impl_trait(impl_) else {
@@ -527,17 +526,32 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     });
                     return self.ctx.types.types.error;
                 };
-                let (assoc_type, trait_args) = assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref()))
-                    .skip_binder();
+                let (assoc_type, trait_ref) =
+                    assoc_type.get_with(|result| result.get(interner)).skip_binder();
                 (
                     assoc_type,
-                    EarlyBinder::bind(trait_args)
+                    EarlyBinder::bind(trait_ref)
                         .instantiate(interner, impl_trait.args)
                         .skip_norm_wip(),
                 )
             }
             _ => return self.ctx.types.types.error,
+        };
+        let trait_args = match trait_ref.no_bound_vars() {
+            Some(trait_ref) => trait_ref.args,
+            None => {
+                let Some(table) = self.ctx.infer_vars.as_mut().and_then(|it| it.as_table()) else {
+                    return self.ctx.types.types.error;
+                };
+                table
+                    .infer_ctxt
+                    .instantiate_binder_with_fresh_vars(
+                        span,
+                        BoundRegionConversionTime::AssocTypeProjection(assoc_type.into()),
+                        trait_ref,
+                    )
+                    .args
+            }
         };
 
         // FIXME: `substs_from_path_segment()` pushes `TyKind::Error` for every parent
