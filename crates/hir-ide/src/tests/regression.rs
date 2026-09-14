@@ -3199,6 +3199,22 @@ fn f<'a>(_: fn() -> &'a dyn Trait<'a>) {}
 }
 
 #[test]
+fn normalize_projection_with_late_bound_lifetime() {
+    check_no_mismatches(
+        r#"
+trait Trait<'a> { type Input: Input; }
+trait Input { fn make(); }
+struct S<T>(T);
+impl<T: for<'a> Trait<'a>> S<T> {
+    fn eval<'a>() {
+        T::Input::make();
+    }
+}
+"#,
+    );
+}
+
+#[test]
 fn assoc_type_from_higher_ranked_supertrait() {
     check_types(
         r#"

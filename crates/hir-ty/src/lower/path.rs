@@ -35,7 +35,7 @@ use crate::{
     },
     next_solver::{
         AliasTermKind, Binder, Clause, Const, DbInterner, EarlyBinder, GenericArg, GenericArgs,
-        Predicate, ProjectionPredicate, Region, TraitRef, Ty,
+        Predicate, ProjectionPredicate, Region, TraitRef, Ty, infer::BoundRegionConversionTime,
     },
 };
 
@@ -535,6 +535,17 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                 )
             }
             _ => return self.ctx.types.types.error,
+        };
+        let trait_ref = if let Some(trait_ref) = trait_ref.no_bound_vars() {
+            trait_ref
+        } else if let Some(table) = self.ctx.infer_vars.as_mut().and_then(|it| it.as_table()) {
+            table.infer_ctxt.instantiate_binder_with_fresh_vars(
+                span,
+                BoundRegionConversionTime::AssocTypeProjection(assoc_type.into()),
+                trait_ref,
+            )
+        } else {
+            return self.ctx.types.types.error;
         };
         let trait_args = trait_ref.args;
 
